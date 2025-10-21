@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title> Carte des Provinces du Maroc </title>
+
+  <!-- Leaflet CSS & JS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- GeoJSON -->
+  <script src="Provinces.js"></script>
+
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      font-family: 'Calibri', sans-serif;
+      background: linear-gradient(to bottom, #b3e5ff, #e6f5ff);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .title-bar {
+      width: 100%;
+      text-align: center;
+      background: linear-gradient(145deg, #99c7c4, #b6e6e1);
+      color: rgb(9, 31, 37);
+      padding: 10px;
+      font-size: 2.5rem;
+      font-weight: bold;
+      text-shadow: 1px 1px 2px rgba(0,0,0,0.2);
+      box-shadow: 0 5px 10px rgba(0,0,0,0.1);
+    }
+
+    .container {
+      display: flex;
+      justify-content: space-between;
+      width: 95%;
+      max-width: 1400px;
+      margin-top: 20px;
+    }
+
+    #map {
+      flex: 1;
+      height: 700px;
+      max-width: 900px;
+      border: 3px solid #2c3e50;
+      border-radius: 10px;
+      box-shadow: 0 0 15px rgba(0,0,0,0.2);
+    }
+
+    .info, .legend {
+      background: rgba(255,255,255,0.9);
+      padding: 10px;
+      border-radius: 5px;
+      box-shadow: 0 0 15px rgba(0,0,0,0.2);
+      color: #333;
+    }
+
+    .legend i {
+      width: 10px;
+      height: 18px;
+      float: left;
+      margin-right: 8px;
+      opacity: 0.8;
+    }
+
+    .legend svg {
+      display: block;
+      margin: 8px auto;
+    }
+
+    .legend text {
+      font-size: 12px;
+      fill: #333;
+    }
+  </style>
+</head>
+<body>
+  <div class="title-bar">Carte interactive des provinces du Maroc</div>
+  <div class="container">
+    <div id="map"></div>
+  </div>
+
+  <script>
+    const map = L.map('map').setView([28.853286, -13.050071], 4.9);
+
+    // --- Fond de carte ---
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    L.control.scale({ position: 'bottomright', metric: true }).addTo(map);
+
+    // --- Couleur selon la population ---
+    function getColor(p) {
+      return p > 3162277.66 ? '#2b8cbe' :
+             p > 1000000.00 ? '#7bccc4' :
+             p > 316227.77  ? '#bae4bc' :
+                              '#f0f9e8';
+    }
+
+    function style(feature) {
+      return {
+        fillColor: getColor(feature.properties.Populatio),
+        weight: 1.5,
+        opacity: 1,
+        color: 'white',
+        dashArray: '3',
+        fillOpacity: 0.7
+      };
+    }
+
+    // --- Info au survol ---
+    const info = L.control({ position: 'topright' });
+    info.onAdd = function () {
+      this._div = L.DomUtil.create('div', 'info');
+      this.update();
+      return this._div;
+    };
+    info.update = function (props) {
+      this._div.innerHTML = '<h4>Données provinciales</h4>' + (props ?
+        `<b>${props.nom_region}</b><br>
+        Population : ${props.Populatio.toLocaleString()}<br>
+        Ménages : ${props.Menages?.toLocaleString() || '-'}<br>
+        Marocains : ${props.Marocains?.toLocaleString() || '-'}<br>
+        Étrangers : ${props.Etrangers?.toLocaleString() || '-'}` :
+        'Survolez une province');
+    };
+    info.addTo(map);
+
+    let geojson;
+    function highlightFeature(e) {
+      const layer = e.target;
+      layer.setStyle({
+        weight: 3,
+        color: '#666',
+        fillOpacity: 0.8
+      });
+      layer.bringToFront();
+      info.update(layer.feature.properties);
+    }
+    function resetHighlight(e) {
+      geojson.resetStyle(e.target);
+      info.update();
+    }
+    function zoomToFeature(e) {
+      map.fitBounds(e.target.getBounds());
+    }
+
+    function onEachFeature(feature, layer) {
+      layer.on({
+        mouseover: highlightFeature,
+        mouseout: resetHighlight,
+        click: zoomToFeature
+      });
+      layer.bindPopup(`
+        <b>${feature.properties.nom_region}</b><br>
+        Population : ${feature.properties.Populatio}<br>
+        Ménages : ${feature.properties.Menages}<br>
+        Marocains : ${feature.properties.Marocains}<br>
+        Étrangers : ${feature.properties.Etrangers}
+      `);
+    }
+
+    geojson = L.geoJson(provinces, { style, onEachFeature }).addTo(map);
+
+    // --- Cercles proportionnels pour Menages / Marocains / Étrangers ---
+    provinces.features.forEach(f => {
+      if (f.geometry) {
+        const center = L.geoJSON(f).getBounds().getCenter();
+        const menages = f.properties.Menages || 0;
+        const marocains = f.properties.Marocains || 0;
+        const etrangers = f.properties.Etrangers || 0;
+
+        // Calcul du rayon proportionnel (racine pour échelle visuelle)
+        const rMenages = Math.sqrt(menages) / 60;
+        const rMarocains = Math.sqrt(marocains) / 70;
+        const rEtrangers = Math.sqrt(etrangers) / 40;
+
+        // Ménages (bleu)
+        L.circleMarker(center, {
+          radius: rMenages,
+          color: '#0077b6',
+          fillColor: '#00b4d8',
+          weight: 1,
+          fillOpacity: 0.6
+        }).addTo(map);
+
+        // Marocains (vert)
+        L.circleMarker(center, {
+          radius: rMarocains,
+          color: '#2d6a4f',
+          fillColor: '#74c69d',
+          weight: 1,
+          fillOpacity: 0.6
+        }).addTo(map);
+
+        // Étrangers (rouge)
+        L.circleMarker(center, {
+          radius: rEtrangers,
+          color: '#a4161a',
+          fillColor: '#e5383b',
+          weight: 1,
+          fillOpacity: 0.6
+        }).addTo(map);
+      }
+    });
+
+    // --- Légende ---
+    const legend = L.control({ position: 'bottomleft' });
+    legend.onAdd = function () {
+      const div = L.DomUtil.create('div', 'info legend');
+      div.innerHTML += '<b>Légende</b><br>';
+
+      // Partie couleurs population
+      const grades = [219965, 316227, 1000000, 3162277];
+      for (let i = 0; i < grades.length; i++) {
+        let from = grades[i];
+        let to = grades[i + 1];
+        div.innerHTML +=
+          `<i style="background:${getColor(from + 1)}"></i> ${from.toLocaleString()}${to ? ` – ${to.toLocaleString()}` : '+'}<br>`;
+      }
+
+      // Partie symboles proportionnels
+      div.innerHTML += `
+        <hr>
+        <b>Symboles proportionnels</b><br>
+        <svg width="180" height="80">
+          <circle cx="30" cy="20" r="8" fill="#00b4d8" stroke="#0077b6" stroke-width="1"></circle>
+          <text x="55" y="24">Ménages</text>
+
+          <circle cx="30" cy="45" r="8" fill="#74c69d" stroke="#2d6a4f" stroke-width="1"></circle>
+          <text x="55" y="49">Marocains</text>
+
+          <circle cx="30" cy="70" r="8" fill="#e5383b" stroke="#a4161a" stroke-width="1"></circle>
+          <text x="55" y="74">Étrangers</text>
+        </svg>
+        <small>Taille du cercle = grandeur de la valeur</small>
+      `;
+      return div;
+    };
+    legend.addTo(map);
+  </script>
+</body>
+</html>
